@@ -175,3 +175,9 @@ The original README's claims about FSSAI records, inspection counts, and live AP
 - Checking a restaurant's food-safety licence
 - Comparing citizen hygiene reports with inspector audits
 - Exploring food-safety patterns across Hyderabad areas
+
+---
+
+## Repository navigation
+
+[Alphabetical file index](FILE_INDEX.md)
