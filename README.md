@@ -1,5 +1,29 @@
 # CivicShield 🛡️
 
+<!-- BOOK-NAV-START -->
+## Contents
+
+| Chapter | Type |
+|---|---|
+| 01 · [Live Demo](#live-demo) | Chapter |
+| 02 · [What It Does](#what-it-does) | Chapter |
+| 03 · [Dataset](#dataset) | Chapter |
+| 04 · [Project Structure](#project-structure) | Chapter |
+| 05 · [Running the Demo](#running-the-demo) | Chapter |
+| 06 · [Tech Stack](#tech-stack) | Chapter |
+| 07 · [ICEDIP Model](#icedip-model) | Chapter |
+| 08 · [Scaling Roadmap](#scaling-roadmap) | Chapter |
+| 09 · [FSSAI License Status](#fssai-license-status) | Chapter |
+| 10 · [Report System](#report-system) | Chapter |
+| 11 · [License](#license) | Chapter |
+| 12 · [AI-maintained project notes (secondary — 2026-11-13)](#ai-maintained-project-notes-secondary-2026-11-13) | Chapter |
+| 13 · [Data-provenance warning](#data-provenance-warning) | Section |
+| 14 · [Engineering Audit & Handover — 2026-11-17](#engineering-audit-handover-2026-11-17) | Chapter |
+<!-- BOOK-NAV-END -->
+
+---
+
+
 **Food Safety, Made Public.**
 
 A citizen-powered food safety transparency platform for Hyderabad — combining FSSAI license verification, anonymous citizen reports, official inspector audits, and dish safety ratings in one working demo.
@@ -176,8 +200,3 @@ The original README's claims about FSSAI records, inspection counts, and live AP
 - Comparing citizen hygiene reports with inspector audits
 - Exploring food-safety patterns across Hyderabad areas
 
----
-
-## Repository navigation
-
-[Alphabetical file index](FILE_INDEX.md)
