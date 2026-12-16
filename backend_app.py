@@ -173,7 +173,12 @@ def submit_report():
     if hotel is None:
         return jsonify({"error": "Hotel not found"}), 404
 
-    concern_fields = (
+    positive_checks = (
+        "clean_dining_area",
+        "staff_hygiene",
+        "food_freshness",
+    )
+    negative_checks = (
         "bad_smell",
         "pests_seen",
         "dirty_utensils",
@@ -184,8 +189,11 @@ def submit_report():
         "no_bill",
     )
     reported_concerns = [
-        field for field in concern_fields if checklist.get(field) is True
+        field for field in positive_checks if checklist.get(field) is False
     ]
+    reported_concerns.extend(
+        field for field in negative_checks if checklist.get(field) is True
+    )
     report = {
         "report_id": "CS-" + str(uuid.uuid4())[:8].upper(),
         "hotel_id": hotel_id,
@@ -243,6 +251,13 @@ def list_reports():
             if isinstance(report, dict) and report.get("hotel_id") == hotel_id
         ]
 
+    try:
+        limit = int(request.args.get("limit", "50"))
+    except ValueError:
+        return jsonify({"error": "limit must be an integer"}), 400
+    if not 1 <= limit <= 100:
+        return jsonify({"error": "limit must be between 1 and 100"}), 400
+
     public_fields = (
         "report_id",
         "hotel_id",
@@ -255,11 +270,10 @@ def list_reports():
     )
     public_reports = [
         {key: report[key] for key in public_fields if key in report}
-        for report in reports
+        for report in reports[-limit:]
         if isinstance(report, dict)
     ]
     return jsonify({"reports": public_reports})
-
 
 @app.route("/report/<report_id>", methods=["GET"])
 def get_report(report_id):
