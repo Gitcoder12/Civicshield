@@ -655,60 +655,85 @@ async function showDetail(id){
   requestAnimationFrame(()=>{document.querySelectorAll('.sbf').forEach(el=>{setTimeout(()=>{el.style.width=el.dataset.w+'%';},100);});});
 }
 
-// REPORT FORM
-function startReport(hotelId,role){
+// REPORT FORM — citizen submissions only.
+function startReport(hotelId){
   if(hotelId) currentHotel=HOTELS.find(h=>h.id===hotelId);
-  currentRole=role||'customer';
-  document.getElementById('formTitle').textContent=currentHotel?`Report: ${currentHotel.name}`:'File a Report';
-  document.getElementById('formHotel').textContent=currentHotel?`${currentHotel.cuisine} · ${currentHotel.area}`:'';
+  if(!currentHotel){
+    alert('Select a venue before filing a report.');
+    return;
+  }
+  document.getElementById('formTitle').textContent=`Report: ${currentHotel.name}`;
+  document.getElementById('formHotel').textContent=`${currentHotel.cuisine} · ${currentHotel.area}`;
   document.getElementById('formContent').style.display='block';
   document.getElementById('successScreen').style.display='none';
-  switchRole(currentRole);chkAlerts();
+  chkAlerts();
   showPage('pg-form');
 }
-function switchRole(role){
-  currentRole=role;
-  document.getElementById('tab-c').classList.toggle('active',role==='customer');
-  document.getElementById('tab-i').classList.toggle('active',role==='inspector');
-  document.getElementById('cl-c').classList.toggle('active',role==='customer');
-  document.getElementById('cl-i').classList.toggle('active',role==='inspector');
-  document.getElementById('inspBox').style.display=role==='inspector'?'block':'none';
-}
+
 function chkAlerts(){
-  document.getElementById('aAlert').classList.toggle('show',!!(document.getElementById('cc7')?.checked));
-  document.getElementById('pAlert').classList.toggle('show',!!(document.getElementById('cc8')?.checked));
+  document.getElementById('aAlert').classList.toggle('show',!!document.getElementById('cc7')?.checked);
+  document.getElementById('pAlert').classList.toggle('show',!!document.getElementById('cc8')?.checked);
 }
-function showFn(inp,tid){document.getElementById(tid).textContent=inp.files.length?'Selected: '+Array.from(inp.files).map(f=>f.name).join(', '):'';} 
-function submitReport(){
+
+async function submitReport(){
+  if(!currentHotel){
+    alert('Select a venue before filing a report.');
+    return;
+  }
+
   const note=document.getElementById('repNotes').value.trim();
-  const date=new Date().toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'});
-  const rid='CS-'+Date.now().toString(36).toUpperCase();
-  if(currentRole==='inspector'){
-    const nm=document.getElementById('inspName').value.trim();
-    const iid=document.getElementById('inspId').value.trim();
-    if(!nm||!iid){alert('Inspector name and FSSAI ID are required.');return;}
-  }
-  if(currentHotel){
-    const adult=currentRole==='customer'&&document.getElementById('cc7')?.checked;
-    if(adult)currentHotel.adult=true;
-    const entry={id:rid,role:currentRole,date,note};
-    if(currentRole==='inspector'){
-      entry.inspName=document.getElementById('inspName').value.trim();
-      entry.inspId=document.getElementById('inspId').value.trim();
-    }
-    REPORTS[currentHotel.id].push(entry);
+  const checklist={
+    clean_dining_area:document.getElementById('cc1').checked,
+    staff_hygiene:document.getElementById('cc2').checked,
+    food_freshness:document.getElementById('cc3').checked,
+    bad_smell:document.getElementById('cc4').checked,
+    pests_seen:document.getElementById('cc5').checked,
+    dirty_utensils:document.getElementById('cc6').checked,
+    food_adulteration:document.getElementById('cc7').checked,
+    food_poisoning:document.getElementById('cc8').checked,
+    foreign_object:document.getElementById('cc9').checked,
+    overcharging:document.getElementById('cc10').checked,
+    no_bill:document.getElementById('cc11').checked
+  };
+
+  const submitButton=document.querySelector('#formContent button[onclick="submitReport()"]');
+  if(submitButton) submitButton.disabled=true;
+
+  try{
+    const response=await fetch('/submit_report',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        hotel_id:Number(currentHotel.id),
+        mode:'customer',
+        checklist,
+        notes:note
+      })
+    });
+    const result=await response.json();
+    if(!response.ok) throw new Error(result.error||'The report was not accepted.');
+
+    await loadHotelReports(currentHotel.id);
+    await refreshReportCounts();
     renderGrid();
+
+    document.getElementById('formContent').style.display='none';
+    document.getElementById('successId').textContent='Report ID: '+result.report_id;
+    document.getElementById('successScreen').style.display='block';
+  }catch(error){
+    alert('Could not submit report: '+error.message);
+  }finally{
+    if(submitButton) submitButton.disabled=false;
   }
-  document.getElementById('formContent').style.display='none';
-  document.getElementById('successId').textContent='Report ID: '+rid;
-  document.getElementById('successScreen').style.display='block';
 }
+
 function resetForm(){
   document.getElementById('formContent').style.display='block';
   document.getElementById('successScreen').style.display='none';
   document.getElementById('repNotes').value='';
-  ['inspName','inspId','inspDes','inspRef'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
-  document.querySelectorAll('#pg-form input[type=checkbox]').forEach(cb=>{cb.checked=cb.defaultChecked;});
+  document.querySelectorAll('#pg-form input[type=checkbox]').forEach(cb=>{
+    cb.checked=cb.defaultChecked;
+  });
   chkAlerts();
 }
 // INIT
