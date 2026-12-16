@@ -9,6 +9,7 @@ import json
 import os
 import uuid
 from datetime import UTC, datetime
+from functools import lru_cache
 
 from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
@@ -61,11 +62,16 @@ def load_hotels():
         return json.load(file)
 
 
-def get_report_store():
-    """Return the SQLite-backed report store for the configured database path."""
+@lru_cache(maxsize=8)
+def _report_store_for_paths(database_path, legacy_path):
     from report_store import ReportStore
 
-    return ReportStore(REPORTS_DB_FILE, legacy_json_path=LEGACY_REPORTS_FILE)
+    return ReportStore(database_path, legacy_json_path=legacy_path)
+
+
+def get_report_store():
+    """Return a cached SQLite-backed report store for the configured paths."""
+    return _report_store_for_paths(REPORTS_DB_FILE, LEGACY_REPORTS_FILE)
 
 
 @app.route("/")
