@@ -156,18 +156,25 @@ The original README's claims about FSSAI records, inspection counts, and live AP
 
 **Review scope:** default branch `main`; static inspection of `backend_app.py`. Runtime tests were not executed.
 
-### Confirmed findings
-- The Flask backend enables unrestricted CORS with `CORS(app)`.
-- Reports and venue data are persisted by directly rewriting JSON files (`reports.json` and `hotels.json`). This is not a concurrency-safe transactional datastore; simultaneous writes can overwrite one another or leave partial files if interrupted.
-- The inspected `POST /submit_report` route accepts report data and updates scores/flags. Authentication, authorization, rate limiting, and strong schema validation were not visible in the inspected route.
-- The README describes official inspector audits and FSSAI verification. The inspected backend code alone does not establish that submitted reports are official or that license records are live-verified.
+### Confirmed findings — updated on 2026-12-16
 
-### Next actions
-1. Restrict CORS to approved origins and add authentication/role checks for privileged inspector actions.
-2. Validate request schemas, report modes, checklist types, notes length, and venue IDs; add abuse/rate controls.
-3. Move concurrent writes to a transactional database (or use atomic file replacement for a strictly local demo) and attach provenance to official verification claims.
+- Public citizen reports are stored as `unverified` observations and do not change venue scores, licence status, inspection records, or the source `hotels.json` catalogue.
+- Inspector-mode submissions are rejected until a real authentication and authorization system exists.
+- Request validation bounds hotel IDs, checklist fields/types, and free-text note length.
+- CORS is disabled unless explicit origins are supplied through `CIVICSHIELD_ALLOWED_ORIGINS`.
+- Flask's automatic static-file route is disabled. Backend source, venue JSON and report JSON are not served as static assets.
+- The public report view omits free-text notes to reduce accidental disclosure.
+- The local JSON report store uses atomic replacement and an in-process lock, but it is not safe for multi-process production deployments. Use a transactional database before public scale.
 
-**Verification status:** backend source inspection only; frontend integration, dataset provenance, deployment, and tests remain unverified. Do not treat citizen reports as official findings.
+### Remaining limitations
+
+1. No authenticated inspector workflow or official FSSAI verification integration is implemented.
+2. Citizen reports remain unverified and must not be presented as confirmed hotel violations.
+3. The local JSON store has no cross-process transaction/locking guarantee.
+4. Rate limiting, abuse controls, appeals, evidence review, correction and expiry workflows remain to be implemented.
+5. Frontend integration and production deployment have not been independently verified.
+
+**Verification status:** backend regression tests cover the trust boundary, input validation, non-mutation of venue data, static-file exposure and public-note redaction. This is still an experimental prototype, not an official food-safety authority or production hotel-blacklist service.
 
 ---
 
