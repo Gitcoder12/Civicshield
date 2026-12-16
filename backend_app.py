@@ -179,12 +179,12 @@ def submit_report():
         "food_freshness",
     )
     negative_checks = (
+        "food_adulteration",
         "bad_smell",
+        "foreign_object",
+        "food_poisoning",
         "pests_seen",
         "dirty_utensils",
-        "food_adulteration",
-        "food_poisoning",
-        "foreign_object",
         "overcharging",
         "no_bill",
     )
