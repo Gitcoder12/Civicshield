@@ -147,3 +147,72 @@ def test_public_report_view_never_returns_free_text_notes(tmp_path, monkeypatch)
     assert response.status_code == 200
     assert response.get_json()["verification_status"] == "unverified"
     assert "notes" not in response.get_json()
+
+
+def test_frontend_report_apis_persist_redacted_reports_and_counts(tmp_path, monkeypatch):
+    _, reports_file, client = _configure_files(tmp_path, monkeypatch)
+
+    created = client.post(
+        "/submit_report",
+        json={
+            "hotel_id": 1,
+            "mode": "customer",
+            "checklist": {
+                "clean_dining_area": False,
+                "staff_hygiene": True,
+                "food_freshness": True,
+                "overcharging": True,
+            },
+            "notes": "Private note must never appear in public reports",
+        },
+    )
+
+    assert created.status_code == 201
+    payload = created.get_json()
+    assert payload["reported_concerns"] == ["clean_dining_area", "overcharging"]
+
+    public = client.get("/reports?hotel_id=1&limit=10")
+    assert public.status_code == 200
+    report = public.get_json()["reports"][0]
+    assert report["report_id"] == payload["report_id"]
+    assert report["verification_status"] == "unverified"
+    assert "notes" not in report
+    assert "Private note" not in public.get_data(as_text=True)
+
+    summary = client.get("/reports/summary")
+    assert summary.status_code == 200
+    assert summary.get_json()["counts"] == {"1": 1}
+
+    saved = json.loads(reports_file.read_text(encoding="utf-8"))
+    assert saved[0]["notes"] == "Private note must never appear in public reports"
+
+
+def test_public_report_list_validates_filter_and_limit(tmp_path, monkeypatch):
+    _, _, client = _configure_files(tmp_path, monkeypatch)
+
+    invalid_hotel = client.get("/reports?hotel_id=not-an-integer")
+    invalid_limit_text = client.get("/reports?limit=many")
+    invalid_limit_range = client.get("/reports?limit=101")
+
+    assert invalid_hotel.status_code == 400
+    assert invalid_limit_text.status_code == 400
+    assert invalid_limit_range.status_code == 400
+
+
+def test_public_report_list_limits_results_after_hotel_filter(tmp_path, monkeypatch):
+    _, _, client = _configure_files(tmp_path, monkeypatch)
+
+    for note in ("first", "second", "third"):
+        response = client.post(
+            "/submit_report",
+            json={"hotel_id": 1, "checklist": {}, "notes": note},
+        )
+        assert response.status_code == 201
+
+    response = client.get("/reports?hotel_id=1&limit=2")
+
+    assert response.status_code == 200
+    reports = response.get_json()["reports"]
+    assert len(reports) == 2
+    assert all(report["hotel_id"] == 1 for report in reports)
+    assert all("notes" not in report for report in reports)
