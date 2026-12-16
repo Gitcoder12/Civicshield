@@ -217,15 +217,21 @@ textarea:focus,.finp:focus,.fsel:focus{border-color:var(--red);box-shadow:0 0 0 
 
 <div id="pg-home" class="page active">
 <div class="wrap">
+  <div class="data-notice" role="note">
+    <strong>Unverified demonstration dataset</strong>
+    Venue names, owner contacts, FSSAI fields, inspector details, dishes and safety scores are bundled sample records.
+    They are not official FSSAI findings or verified claims about the named establishments.
+    Citizen reports are unverified observations and do not change venue scores or licence status.
+  </div>
   <div class="hero">
-    <div class="hero-badge"><div class="hbd"></div><span>Live — Hyderabad Region</span></div>
+    <div class="hero-badge"><div class="hbd"></div><span>Prototype — Hyderabad sample data</span></div>
     <h1>Food safety,<br><em>made public.</em></h1>
-    <p>Citizen reports, FSSAI verification, official inspector audits and dish recommendations for restaurants across Hyderabad.</p>
+    <p>Explore a sample Hyderabad venue directory and submit unverified citizen observations. Venue scores, licence fields and inspection records are not independently verified.</p>
     <div class="hero-stats">
       <div><div class="stat-n" id="sTot">0</div><div class="stat-l">Venues Listed</div></div>
-      <div><div class="stat-n"><em id="sGood">0</em></div><div class="stat-l">Good Standing</div></div>
-      <div><div class="stat-n"><em id="sFssai">0</em></div><div class="stat-l">FSSAI Verified</div></div>
-      <div><div class="stat-n"><em id="sRisk">0</em></div><div class="stat-l">High Risk</div></div>
+      <div><div class="stat-n"><em id="sGood">0</em></div><div class="stat-l">Sample score ≥80</div></div>
+      <div><div class="stat-n"><em id="sFssai">0</em></div><div class="stat-l">Listed as valid in sample</div></div>
+      <div><div class="stat-n"><em id="sRisk">0</em></div><div class="stat-l">Sample score below 60</div></div>
     </div>
   </div>
 
@@ -233,7 +239,7 @@ textarea:focus,.finp:focus,.fsel:focus{border-color:var(--red);box-shadow:0 0 0 
   <div class="heatmap-section">
     <div class="heatmap-toggle" id="hmToggle" onclick="toggleHeatmap()">
       <svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
-      Area Safety Map — click to filter
+      Sample Venue Score Map — click to filter
     </div>
     <div class="heatmap-grid" id="hmGrid"></div>
   </div>
@@ -344,7 +350,7 @@ textarea:focus,.finp:focus,.fsel:focus{border-color:var(--red);box-shadow:0 0 0 
       <textarea id="repNotes" placeholder="Describe your observations in detail..."></textarea>
     </div>
     <div style="background:var(--cream);border:1px solid var(--border);border-radius:10px;padding:.85rem 1.1rem;margin-bottom:.9rem;font-size:.71rem;color:var(--txt3);line-height:1.7;font-weight:400;">
-      By submitting, you confirm observations are honest and in good faith. Community reports are anonymous. Inspector reports are attributed publicly.
+      By submitting, you confirm the observation is honest and in good faith. Reports remain unverified, do not change venue scores or official status, and free-text notes are not shown on public report pages.
     </div>
     <button onclick="submitReport()" style="width:100%;padding:13px;background:var(--red);color:#fff;font-family:'Montserrat',sans-serif;font-size:.92rem;font-weight:600;border:none;border-radius:10px;cursor:pointer;transition:background .2s;letter-spacing:.2px;" onmouseover="this.style.background='#E86040'" onmouseout="this.style.background='#C94A28'">Submit Report</button>
   </div>
@@ -352,7 +358,7 @@ textarea:focus,.finp:focus,.fsel:focus{border-color:var(--red);box-shadow:0 0 0 
     <div class="success-icon"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
     <h2 style="font-family:'Syne',sans-serif;font-size:1.4rem;font-weight:800;color:var(--txt);letter-spacing:-.3px;">Report Submitted</h2>
     <div class="success-id" id="successId"></div>
-    <p style="font-size:.83rem;color:var(--txt3);max-width:360px;margin:0 auto 1.4rem;line-height:1.7;font-weight:300;">Your report is live. FSSAI-flagged violations are forwarded to the regional food safety office within 24 hours.</p>
+    <p style="font-size:.83rem;color:var(--txt3);max-width:360px;margin:0 auto 1.4rem;line-height:1.7;font-weight:300;">Your unverified citizen observation has been saved to this prototype server. It has not been reviewed or forwarded to an authority.</p>
     <div style="display:flex;gap:9px;justify-content:center;flex-wrap:wrap;">
       <button class="btn btn-mu" onclick="resetForm()">File Another</button>
       <button class="btn btn-red" onclick="goHome()">Back to Directory</button>
@@ -502,11 +508,11 @@ function showDetail(id){
   // FSSAI block
   let fb='';
   if(h.fs==='Valid'){
-    fb=`<div class="fssai-box"><div class="fssai-shield" style="background:linear-gradient(135deg,#1a237e,#3730A3)"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg></div><div class="fssai-info"><div class="fssai-lbl" style="color:#3730A3">FSSAI Verified</div><div class="fssai-num">${h.fssai}</div><div class="fssai-sub">License valid · Food Safety & Standards Authority of India</div></div><span class="fssai-pill t-v" style="padding:5px 12px">Active</span></div>`;
+    fb=`<div class="fssai-box"><div class="fssai-shield" style="background:linear-gradient(135deg,#1a237e,#3730A3)"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg></div><div class="fssai-info"><div class="fssai-lbl" style="color:#3730A3">Listed as valid in sample data</div><div class="fssai-num">${h.fssai}</div><div class="fssai-sub">Not independently verified against the official register.</div></div><span class="fssai-pill t-v" style="padding:5px 12px">Active</span></div>`;
   } else if(h.fs==='Expired'){
-    fb=`<div class="fssai-box" style="border-color:#F59E0B"><div class="fssai-shield" style="background:linear-gradient(135deg,#B45309,#D97706)"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="9" x2="12" y2="13"/><circle cx="12" cy="16.5" r=".5" fill="#fff"/></svg></div><div class="fssai-info"><div class="fssai-lbl" style="color:#B45309">FSSAI Expired</div><div class="fssai-num">${h.fssai}</div><div class="fssai-sub">License expired — renewal required</div></div><span class="fssai-pill t-e" style="padding:5px 12px">Expired</span></div>`;
+    fb=`<div class="fssai-box" style="border-color:#F59E0B"><div class="fssai-shield" style="background:linear-gradient(135deg,#B45309,#D97706)"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="9" x2="12" y2="13"/><circle cx="12" cy="16.5" r=".5" fill="#fff"/></svg></div><div class="fssai-info"><div class="fssai-lbl" style="color:#B45309">FSSAI Expired</div><div class="fssai-num">${h.fssai}</div><div class="fssai-sub">Sample status only; expiry is not independently verified.</div></div><span class="fssai-pill t-e" style="padding:5px 12px">Expired</span></div>`;
   } else {
-    fb=`<div class="fssai-box" style="border-color:#EF4444"><div class="fssai-shield" style="background:linear-gradient(135deg,#B91C1C,#DC2626)"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></div><div class="fssai-info"><div class="fssai-lbl" style="color:#B91C1C">Not Registered</div><div class="fssai-num" style="font-size:.82rem;color:var(--txt3)">No license on record</div><div class="fssai-sub">Operating without mandatory food safety registration</div></div><span class="fssai-pill t-n" style="padding:5px 12px">Unregistered</span></div>`;
+    fb=`<div class="fssai-box" style="border-color:#EF4444"><div class="fssai-shield" style="background:linear-gradient(135deg,#B91C1C,#DC2626)"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></div><div class="fssai-info"><div class="fssai-lbl" style="color:#B91C1C">Not Registered</div><div class="fssai-num" style="font-size:.82rem;color:var(--txt3)">No license on record</div><div class="fssai-sub">No licence number in this sample record; this is not a verified finding.</div></div><span class="fssai-pill t-n" style="padding:5px 12px">Unregistered</span></div>`;
   }
 
   // Owner contact
@@ -588,11 +594,11 @@ function showDetail(id){
     ${ownerBlock}
     <div class="action-btns">
       <button class="btn btn-red" onclick="startReport(${h.id},'customer')">File Customer Report</button>
-      <button class="btn btn-ghost" onclick="startReport(${h.id},'inspector')">FSSAI Inspector Audit</button>
+      
     </div>
-    <div class="info-box"><div class="box-title">Dishes & Recommendations</div>${dishBlock}</div>
+    <div class="info-box"><div class="box-title">Sample Dishes & Recommendations</div>${dishBlock}</div>
     ${branchBlock}
-    <div class="info-box"><div class="box-title">Last Official Inspection</div>${inspB}</div>
+    <div class="info-box"><div class="box-title">Sample Inspection Record — Not Verified</div>${inspB}</div>
     <div class="info-box">
       <div class="box-title">Venue Info <span class="box-badge" style="background:rgba(201,74,40,.1);color:var(--red)">${h.score}/100</span></div>
       <div class="sbt" style="margin-bottom:.9rem"><div class="sbf" style="width:0%;background:${bc(h.score)}" data-w="${h.score}"></div></div>
