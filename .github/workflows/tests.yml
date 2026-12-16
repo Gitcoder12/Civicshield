@@ -2,9 +2,9 @@ name: CivicShield Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, unified]
   pull_request:
-    branches: [main]
+    branches: [main, unified]
 
 permissions:
   contents: read
