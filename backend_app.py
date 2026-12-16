@@ -15,7 +15,7 @@ from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-app = Flask(__name__, static_folder=BASE_DIR, static_url_path="")
+app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
 
 _allowed_origins = [
@@ -209,7 +209,17 @@ def get_report(report_id):
     report = next((item for item in reports if item.get("report_id") == report_id), None)
     if report is None:
         return jsonify({"error": "Report not found"}), 404
-    return jsonify(report)
+    public_fields = (
+        "report_id",
+        "hotel_id",
+        "hotel_name",
+        "reporter_type",
+        "verification_status",
+        "checklist",
+        "reported_concerns",
+        "created_at_utc",
+    )
+    return jsonify({key: report[key] for key in public_fields if key in report})
 
 
 if __name__ == "__main__":
