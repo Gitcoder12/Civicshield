@@ -293,10 +293,6 @@ textarea:focus,.finp:focus,.fsel:focus{border-color:var(--red);box-shadow:0 0 0 
   <div id="formContent">
     <div class="info-box" style="margin-bottom:1rem">
       <div class="box-title">Who are you filing as?</div>
-      <div class="role-tabs">
-        <button class="role-tab active" id="tab-c" onclick="switchRole('customer')">Customer / Visitor</button>
-        <button class="role-tab" id="tab-i" onclick="switchRole('inspector')">FSSAI Food Inspector</button>
-      </div>
       <div class="checklist active" id="cl-c">
         <div id="aAlert" class="alert a-warn"><strong>Adulteration suspicion flagged</strong> — will appear publicly on this venue's page.</div>
         <div id="pAlert" class="alert a-warn"><strong>Food poisoning reported.</strong> FSSAI Helpline: <strong>1800-112-100</strong></div>
@@ -312,38 +308,10 @@ textarea:focus,.finp:focus,.fsel:focus{border-color:var(--red);box-shadow:0 0 0 
         <div class="check-item"><input type="checkbox" id="cc10"/><label for="cc10">Overcharging / price mismatch from menu</label></div>
         <div class="check-item"><input type="checkbox" id="cc11"/><label for="cc11">No bill provided on request</label></div>
       </div>
-      <div class="checklist" id="cl-i">
-        <div class="alert a-info show">Official FSSAI Inspector Audit. Your name and ID will appear publicly on the submitted report.</div>
-        <div class="check-item"><input type="checkbox" id="ci1" checked/><label for="ci1">FSSAI license displayed prominently</label></div>
-        <div class="check-item"><input type="checkbox" id="ci2" checked/><label for="ci2">Food storage safe — raw &amp; cooked separated</label></div>
-        <div class="check-item"><input type="checkbox" id="ci3" checked/><label for="ci3">Temperature control adequate (cold ≤5°C, hot ≥75°C)</label></div>
-        <div class="check-item"><input type="checkbox" id="ci4"/><label for="ci4">Cross contamination observed</label></div>
-        <div class="check-item"><input type="checkbox" id="ci5" checked/><label for="ci5">Ingredient quality acceptable, no expired stock</label></div>
-        <div class="check-item"><input type="checkbox" id="ci6" checked/><label for="ci6">Kitchen sanitation adequate</label></div>
-        <div class="check-item"><input type="checkbox" id="ci7" checked/><label for="ci7">Waste disposal proper and segregated</label></div>
-        <div class="check-item"><input type="checkbox" id="ci8" checked/><label for="ci8">Potable water source verified</label></div>
-        <div class="check-item"><input type="checkbox" id="ci9"/><label for="ci9">Pest control failure observed</label></div>
-        <div class="check-item"><input type="checkbox" id="ci10"/><label for="ci10">Adulterated raw materials found</label></div>
-        <div class="check-item"><input type="checkbox" id="ci11" checked/><label for="ci11">Staff hygiene training certificates available</label></div>
-        <div class="check-item"><input type="checkbox" id="ci12"/><label for="ci12"><strong>Recommend immediate suspension of operations</strong></label></div>
-      </div>
-    </div>
-    <div id="inspBox" style="display:none">
-      <div class="insp-official-box">
-        <div style="font-size:.72rem;font-weight:600;color:#1D4ED8;letter-spacing:.5px;text-transform:uppercase;font-family:'Syne',sans-serif;margin-bottom:.55rem;">Official Inspector Details — Public Record</div>
-        <div class="frow"><label class="flbl">Full Name *</label><input class="finp" id="inspName" type="text" placeholder="e.g. Dr. Anjali Reddy"/></div>
-        <div class="frow"><label class="flbl">FSSAI Inspector ID *</label><input class="finp" id="inspId" type="text" placeholder="e.g. FSSAI/TS/INS/2024/0087"/></div>
-        <div class="frow"><label class="flbl">Designation</label><input class="finp" id="inspDes" type="text" placeholder="e.g. Senior Food Safety Officer, GHMC"/></div>
-        <div class="frow"><label class="flbl">Audit Reference Number</label><input class="finp" id="inspRef" type="text" placeholder="Optional"/></div>
-        <div style="font-size:.7rem;color:#1D4ED8;margin-top:.2rem;font-weight:400;">Submitting false credentials is a cognizable offence under FSSAI Act 2006.</div>
-      </div>
     </div>
     <div class="info-box">
-      <div class="box-title">Evidence (Optional)</div>
-      <div class="upload-zone" onclick="document.getElementById('photoInp').click()">Upload Photos (JPG, PNG)<input type="file" id="photoInp" accept="image/*" multiple onchange="showFn(this,'photoN')"/></div>
-      <div id="photoN" style="font-size:.7rem;color:var(--red);margin-top:5px;text-align:center;"></div>
-      <div class="upload-zone" style="margin-top:8px" onclick="document.getElementById('videoInp').click()">Upload Videos (MP4, MOV)<input type="file" id="videoInp" accept="video/*" multiple onchange="showFn(this,'videoN')"/></div>
-      <div id="videoN" style="font-size:.7rem;color:var(--red);margin-top:5px;text-align:center;"></div>
+      <div class="box-title">Evidence Attachments</div>
+      <p style="font-size:.78rem;color:var(--txt2)">Photo and video uploads are not connected yet. This prototype currently accepts checklist observations and text notes only.</p>
     </div>
     <div class="info-box">
       <div class="box-title">Additional Notes</div>
