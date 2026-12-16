@@ -49,6 +49,8 @@ ALLOWED_CHECKLIST_FIELDS = frozenset(
         "pest_control_fail",
         "foreign_object",
         "food_poisoning",
+        "overcharging",
+        "no_bill",
     }
 )
 
@@ -171,10 +173,18 @@ def submit_report():
     if hotel is None:
         return jsonify({"error": "Hotel not found"}), 404
 
+    concern_fields = (
+        "bad_smell",
+        "pests_seen",
+        "dirty_utensils",
+        "food_adulteration",
+        "food_poisoning",
+        "foreign_object",
+        "overcharging",
+        "no_bill",
+    )
     reported_concerns = [
-        field
-        for field in ("food_adulteration", "bad_smell", "foreign_object", "food_poisoning")
-        if checklist.get(field) is True
+        field for field in concern_fields if checklist.get(field) is True
     ]
     report = {
         "report_id": "CS-" + str(uuid.uuid4())[:8].upper(),
@@ -201,6 +211,54 @@ def submit_report():
             "reported_concerns": reported_concerns,
         }
     ), 201
+
+
+@app.route("/reports/summary", methods=["GET"])
+def get_reports_summary():
+    """Return aggregate counts only; no reporter notes or personal data."""
+    counts = {}
+    for report in load_reports():
+        if not isinstance(report, dict):
+            continue
+        hotel_id = report.get("hotel_id")
+        if isinstance(hotel_id, bool) or not isinstance(hotel_id, int):
+            continue
+        key = str(hotel_id)
+        counts[key] = counts.get(key, 0) + 1
+    return jsonify({"counts": counts})
+
+
+@app.route("/reports", methods=["GET"])
+def list_reports():
+    """Return public report fields only; free-text notes stay private."""
+    hotel_id_value = request.args.get("hotel_id")
+    reports = load_reports()
+    if hotel_id_value is not None:
+        try:
+            hotel_id = int(hotel_id_value)
+        except ValueError:
+            return jsonify({"error": "hotel_id must be an integer"}), 400
+        reports = [
+            report for report in reports
+            if isinstance(report, dict) and report.get("hotel_id") == hotel_id
+        ]
+
+    public_fields = (
+        "report_id",
+        "hotel_id",
+        "hotel_name",
+        "reporter_type",
+        "verification_status",
+        "checklist",
+        "reported_concerns",
+        "created_at_utc",
+    )
+    public_reports = [
+        {key: report[key] for key in public_fields if key in report}
+        for report in reports
+        if isinstance(report, dict)
+    ]
+    return jsonify({"reports": public_reports})
 
 
 @app.route("/report/<report_id>", methods=["GET"])
