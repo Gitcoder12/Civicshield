@@ -342,9 +342,10 @@ const HOTELS = [{"id": 1, "name": "Ohri's Jiva Imperia", "area": "Banjara Hills"
 const CHAINS = {};
 HOTELS.forEach(h => { if(h.chain){if(!CHAINS[h.chain])CHAINS[h.chain]=[];CHAINS[h.chain].push(h.id);} });
 const REPORTS = {};
-HOTELS.forEach(h => { REPORTS[h.id] = []; });
+const REPORT_COUNTS = {};
+HOTELS.forEach(h => { REPORTS[h.id] = []; REPORT_COUNTS[h.id] = 0; });
 
-let currentHotel = null, currentRole = 'customer';
+let currentHotel = null;
 let activeArea = '', activeQF = '';
 
 function sc(s){return s>=80?'sg':s>=60?'sy':'sr';}
@@ -356,6 +357,65 @@ function fssaiTag(h){
   return `<span class="tag t-n">No FSSAI</span>`;
 }
 function initials(name){return name.split(' ').map(w=>w[0]).join('').toUpperCase().slice(0,2);}
+function escapeHtml(value){
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+  })[ch]);
+}
+
+async function refreshReportCounts(){
+  try {
+    const response = await fetch('/reports/summary');
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Could not load report counts.');
+    Object.keys(REPORT_COUNTS).forEach(id => {
+      REPORT_COUNTS[id] = Number((data.counts || {})[id] || 0);
+    });
+    renderGrid();
+  } catch (error) {
+    console.error('Community report counts unavailable:', error);
+  }
+}
+
+async function loadHotelReports(hotelId){
+  const response = await fetch('/reports?hotel_id=' + encodeURIComponent(hotelId) + '&limit=100');
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Could not load community reports.');
+
+  const concernLabels = {
+    clean_dining_area: 'Dining area not clean',
+    staff_hygiene: 'Staff hygiene concern',
+    food_freshness: 'Food freshness concern',
+    bad_smell: 'Unusual smell',
+    pests_seen: 'Pests observed',
+    dirty_utensils: 'Dirty utensils',
+    food_adulteration: 'Adulteration suspected',
+    food_poisoning: 'Food poisoning symptoms',
+    foreign_object: 'Foreign object',
+    overcharging: 'Overcharging',
+    no_bill: 'No bill provided'
+  };
+  const reports = (data.reports || []).map(report => {
+    const concerns = (report.reported_concerns || [])
+      .map(field => concernLabels[field] || 'Other reported concern');
+    const timestamp = new Date(report.created_at_utc);
+    const date = Number.isNaN(timestamp.getTime())
+      ? 'Date unavailable'
+      : timestamp.toLocaleDateString('en-IN', {day:'2-digit', month:'short', year:'numeric'});
+    return {
+      reportId: report.report_id || 'Unassigned',
+      role: 'customer',
+      date,
+      verificationStatus: report.verification_status || 'unverified',
+      note: concerns.length
+        ? 'Unverified observations: ' + concerns.join(', ')
+        : 'Citizen observation submitted; no adverse checklist items were selected.'
+    };
+  });
+  REPORTS[hotelId] = reports;
+  REPORT_COUNTS[hotelId] = reports.length;
+  return reports;
+}
 
 function showPage(id){document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById(id).classList.add('active');window.scrollTo(0,0);}
 function goHome(){document.getElementById('navBtn').style.display='none';showPage('pg-home');}
@@ -431,7 +491,7 @@ function renderGrid(){
   document.getElementById('rc').textContent=`${list.length} venue${list.length!==1?'s':''}`;
   if(!list.length){grid.innerHTML='<div class="loading">No venues match your filters.</div>';return;}
   grid.innerHTML=list.map((h,i)=>{
-    const rpc=REPORTS[h.id]?.length||0;
+    const rpc=REPORT_COUNTS[h.id]||0;
     const bestDish=h.dishes?.find(d=>d.t==='best');
     const branches=h.chain?CHAINS[h.chain].filter(id=>id!==h.id):[];
     return `<div class="hotel-card" onclick="showDetail(${h.id})" style="animation-delay:${Math.min(i,20)*25}ms">
@@ -460,12 +520,18 @@ function renderGrid(){
 }
 
 // DETAIL
-function showDetail(id){
+async function showDetail(id){
   currentHotel=HOTELS.find(h=>h.id===id);if(!currentHotel)return;
   const h=currentHotel;
   document.getElementById('navBtn').style.display='inline-block';
-  document.getElementById('navBtn').onclick=()=>startReport(id,'customer');
-  const reps=REPORTS[id]||[];
+  document.getElementById('navBtn').onclick=()=>startReport(id);
+  let reps=REPORTS[id]||[];
+  try {
+    reps=await loadHotelReports(id);
+    renderGrid();
+  } catch(error) {
+    console.error('Community reports unavailable:', error);
+  }
   const branches=h.chain?CHAINS[h.chain].filter(bid=>bid!==h.id).map(bid=>HOTELS.find(x=>x.id===bid)).filter(Boolean):[];
   const bestBranchId=h.chain?CHAINS[h.chain].reduce((best,bid)=>{const bh=HOTELS.find(x=>x.id===bid);return bh&&bh.score>(HOTELS.find(x=>x.id===best)?.score||0)?bid:best;},CHAINS[h.chain][0]):null;
   const nearby=HOTELS.filter(x=>x.id!==id&&x.area===h.area&&x.type===h.type).slice(0,4);
@@ -535,11 +601,14 @@ function showDetail(id){
 
   // Reports
   let repBlock=reps.length?reps.map(r=>{
-    const isI=r.role==='inspector';
     return `<div class="rep-row">
-      <div class="rep-av ${isI?'insp':'cust'}">${isI?initials(r.inspName||'IN'):'?'}</div>
-      <div style="flex:1;min-width:0"><div class="rep-who">${isI?r.inspName:'Anonymous Citizen'}</div>${isI?`<div style="font-family:monospace;font-size:.66rem;color:var(--txt3)">${r.inspId||''}</div>`:''}<div class="rep-note">${r.note||'No additional notes.'}</div></div>
-      <div class="rep-date">${r.date}</div>
+      <div class="rep-av cust">?</div>
+      <div style="flex:1;min-width:0">
+        <div class="rep-who">Anonymous Citizen · Unverified</div>
+        <div class="rep-note">${escapeHtml(r.note)}</div>
+        <div style="font-family:monospace;font-size:.65rem;color:var(--txt3)">${escapeHtml(r.reportId)}</div>
+      </div>
+      <div class="rep-date">${escapeHtml(r.date)}</div>
     </div>`;
   }).join(''):'<div style="padding:.6rem 0;font-size:.8rem;color:var(--txt3);font-weight:400;">No community reports yet.</div>';
 
