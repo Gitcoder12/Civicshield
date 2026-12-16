@@ -19,7 +19,7 @@ This repository is not an official food-safety authority, an FSSAI verification 
 | Venue directory and search | Works from bundled sample records |
 | Area score map and filters | Calculated from sample scores; not measured safety data |
 | Licence and inspection panels | Display unverified sample fields only |
-| Citizen report form | Connected to Flask API and persisted to a local JSON file |
+| Citizen report form | Connected to Flask API and persisted transactionally in SQLite |
 | Public report list | Shows unverified report metadata and checklist concerns; omits notes |
 | Report summary | Returns aggregate counts by venue |
 | Inspector audit submissions | Disabled until a real authenticated authority workflow exists |
@@ -92,9 +92,9 @@ The service marks accepted citizen reports as unverified. It does not authentica
 
 ## Report storage
 
-Reports are stored in `reports.json`, created beside `backend_app.py` when the first report is submitted. Writes use a temporary file and atomic replacement protected by an in-process lock.
+Reports are stored in `reports.sqlite3`, created beside `backend_app.py` on first use. SQLite transactions serialize writes and preserve report records and reviewer decisions. Existing `reports.json` files are imported idempotently on initialization and are left untouched as a migration backup.
 
-This JSON store is suitable only for a local, single-process prototype. Multi-process or public deployments need a transactional database, authentication/authorization, rate limiting, abuse controls, audit history, retention rules, and a reviewed process for corrections and appeals.
+Human review is available only when `CIVICSHIELD_REVIEW_TOKEN` is configured. The reviewer endpoint records a decision and private note in an audit table; public responses expose only the review status. A review decision never changes `verification_status`: citizen reports remain unverified and are not official findings. The shared bearer token is a local prototype control, not a substitute for an identity provider or role-based access control in a public deployment. Multi-user deployments still need identity-backed reviewer roles, rate limiting, abuse controls, retention rules, and a correction/appeal process.
 
 ## Tests
 
