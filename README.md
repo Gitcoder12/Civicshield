@@ -1,190 +1,118 @@
-# CivicShield 🛡️
+# CivicShield
 
-**Food Safety, Made Public.**
+**A prototype for exploring food-safety reporting workflows.**
 
-A citizen-powered food safety transparency platform for Hyderabad — combining FSSAI license verification, anonymous citizen reports, official inspector audits, and dish safety ratings in one working demo.
+CivicShield is an experimental Hyderabad venue-directory and citizen-observation prototype. It demonstrates venue browsing, a sample area score map, a citizen hygiene checklist, and persistence of unverified reports through a Flask API.
 
-> M.Tech Project · Computer Science & Engineering · Amity University Hyderabad · Mar 2026
-> **D Satvik (15) · C Ajay (32)** · Guide: Dr Ratnanjali Tiwari
+## Important data and safety notice
 
----
+The bundled venue catalogue is a **demonstration dataset**. Venue names, contact details, licence numbers/statuses, inspection records, inspector identities, dishes and safety scores have not been independently verified against official or venue sources. They are not official findings and must not be used to make claims about a real establishment.
 
-## Live Demo
+Citizen reports are stored with `verification_status: "unverified"`. They do not change venue scores, licence fields or inspection records. Public report views show selected checklist concerns and metadata only; free-text notes are kept out of public API responses.
 
-Open `index.html` directly in any browser. No server, no setup, no installation required.
+This repository is not an official food-safety authority, an FSSAI verification service, a certified safety rating, or a public blacklist.
 
----
+## Current functionality
 
-## What It Does
-
-| Feature | Description |
+| Feature | Current status |
 |---|---|
-| **FSSAI Verification** | 14-digit license number and validity status per venue |
-| **Area Safety Heatmap** | 15 Hyderabad areas color-coded by average safety score |
-| **Citizen Reports** | Anonymous 11-item hygiene checklist with adulteration alerts |
-| **Inspector Audits** | Official FSSAI inspector reports with public attribution |
-| **Dish Ratings** | Best dishes, healthy options, popular picks per venue |
-| **Chain Branches** | All branches ranked — best branch auto-highlighted |
-| **Owner Contacts** | Public contact info per establishment |
-| **Healthy Filter** | One-click filter for venues with healthy menu options |
+| Venue directory and search | Works from bundled sample records |
+| Area score map and filters | Calculated from sample scores; not measured safety data |
+| Licence and inspection panels | Display unverified sample fields only |
+| Citizen report form | Connected to Flask API and persisted to a local JSON file |
+| Public report list | Shows unverified report metadata and checklist concerns; omits notes |
+| Report summary | Returns aggregate counts by venue |
+| Inspector audit submissions | Disabled until a real authenticated authority workflow exists |
+| Photo/video evidence | Not connected |
+| Official FSSAI verification or authority forwarding | Not implemented |
 
----
+## Run locally
 
-## Dataset
+Requires Python 3.11 or newer.
 
-- **114 venues** across **15 Hyderabad areas**
-- Areas: Banjara Hills, Jubilee Hills, Hitech City, Gachibowli, Kukatpally, Ameerpet, Secunderabad, Begumpet, Charminar, Abids, LB Nagar, Dilsukhnagar, Uppal, Kondapur, Himayatnagar
-- **65 FSSAI verified** · **8 expired** · **19 unregistered**
-- **8 named FSSAI inspectors** with designations and audit verdicts
-- **14 restaurant chains** with branch comparison
-- **400+ dishes** catalogued with best/healthy/popular tags
-
----
-
-## Project Structure
-
-```
-CivicShield/
-├── index.html          # Complete self-contained demo (no build step)
-├── backend_app.py      # Flask REST API (for production deployment)
-├── hotels.json         # Venue dataset
-└── README.md
-```
-
----
-
-## Running the Demo
-
-**Browser (instant — no setup):**
 ```bash
-# Just open index.html in Chrome, Firefox, or Edge
+git clone https://github.com/Gitcoder12/Civicshield.git
+cd Civicshield
+python -m venv .venv
 ```
 
-**Flask backend (production):**
+Activate the virtual environment, then install dependencies and start Flask:
+
 ```bash
-pip install flask flask-cors
+# Windows PowerShell
+.venv\Scripts\Activate.ps1
+
+# macOS / Linux
+source .venv/bin/activate
+
+python -m pip install -r requirements.txt
 python backend_app.py
-# API at http://localhost:5000
 ```
 
----
+Open http://127.0.0.1:5000. Use the Flask server rather than opening `index.html` directly, because the citizen report interface calls the API.
 
-## Tech Stack
+The optional CORS allowlist is empty by default. To permit a separately hosted frontend, set `CIVICSHIELD_ALLOWED_ORIGINS` to a comma-separated list of exact origins. Do not use wildcard origins for a public deployment.
 
-| Layer | Technology |
+## API
+
+| Method and route | Purpose |
 |---|---|
-| Frontend | HTML5 · CSS3 · Vanilla JavaScript |
-| Fonts | Montserrat (body) · Syne (headings) |
-| Backend | Python · Flask · Flask-CORS |
-| Database | JSON (demo) → PostgreSQL (production) |
-| Data Source | FSSAI FOSCOS API · Manual curation |
+| `GET /` | Serves the dashboard |
+| `GET /hotels` | Returns the bundled venue catalogue |
+| `GET /hotel/<hotel_id>` | Returns one catalogue entry |
+| `POST /submit_report` | Validates and persists a citizen observation |
+| `GET /reports/summary` | Returns aggregate report counts by venue |
+| `GET /reports?hotel_id=<id>&limit=<n>` | Returns public, redacted reports |
+| `GET /report/<report_id>` | Returns a single public, redacted report |
 
----
+Example citizen report:
 
-## ICEDIP Model
-
-| Phase | Action | Outcome |
-|---|---|---|
-| **I — Identify** | Mapped India's food safety reporting gap | 87,000+ annual complaints, <2% resolved publicly |
-| **C — Collect** | FSSAI FOSCOS API, Hyderabad venue data | 114 venues, 400+ dishes, 8 inspectors |
-| **E — Evaluate** | Assessed Zomato, Swiggy, FSSAI portal | No platform merges citizen + inspector + FSSAI |
-| **D — Design** | Flask + PostgreSQL, dual reporting UI | Orange-red civic palette, FSSAI blocks per venue |
-| **I — Implement** | Full working browser demo | Heatmap, chain tracking, dish ratings, reports |
-| **P — Promote** | M.Tech poster, AUH Mar 2026 | GitHub open source, India-wide roadmap |
-
----
-
-## Scaling Roadmap
-
+```json
+{
+  "hotel_id": 1,
+  "mode": "customer",
+  "checklist": {
+    "clean_dining_area": false,
+    "staff_hygiene": true,
+    "food_freshness": true,
+    "bad_smell": false,
+    "pests_seen": false,
+    "dirty_utensils": false,
+    "food_adulteration": false,
+    "food_poisoning": false,
+    "foreign_object": false,
+    "overcharging": false,
+    "no_bill": false
+  },
+  "notes": "Private reporter note"
+}
 ```
-Phase 1 (Now)      → Hyderabad demo, 114 venues, static HTML      ✓ Done
-Phase 2 (3-6 mo)   → Flask + PostgreSQL, city selector, live API
-Phase 3 (6-18 mo)  → India-wide, crowd-sourced, mobile app
-Phase 4 (18+ mo)   → Global, FDA/FSA APIs, AI violation detection
+
+The service marks accepted citizen reports as unverified. It does not authenticate inspector identities or turn an allegation into a confirmed violation.
+
+## Report storage
+
+Reports are stored in `reports.json`, created beside `backend_app.py` when the first report is submitted. Writes use a temporary file and atomic replacement protected by an in-process lock.
+
+This JSON store is suitable only for a local, single-process prototype. Multi-process or public deployments need a transactional database, authentication/authorization, rate limiting, abuse controls, audit history, retention rules, and a reviewed process for corrections and appeals.
+
+## Tests
+
+```bash
+python -m pip install -r requirements.txt pytest
+python -m pytest -q
 ```
 
----
+The GitHub Actions workflow also compiles the backend and tests, checks the embedded dashboard JavaScript with Node.js, and runs the pytest suite for pushes and pull requests targeting `main` or `unified`.
 
-## FSSAI License Status
+## Next development stage
 
-| Status | Meaning |
-|---|---|
-| 🟢 Active | Valid license, number displayed publicly |
-| 🟡 Expired | License exists, renewal overdue |
-| 🔴 Unregistered | Operating without mandatory FSSAI registration |
-
-Live verification via **FSSAI FOSCOS Open API**: `foscos.fssai.gov.in`
-
----
-
-## Report System
-
-| Reporter | Identity | Checklist |
-|---|---|---|
-| Citizen | **Anonymous** | 11-item hygiene checklist |
-| FSSAI Inspector | **Public** (name + ID + designation) | 12-item audit + official verdict |
-
----
+1. Replace the sample catalogue with traceable, permissioned and dated source data.
+2. Add a proper transactional persistence layer and migration strategy.
+3. Build evidence review, correction, appeal and expiry workflows before publishing any venue allegation.
+4. Add rate limiting and deployment hardening.
+5. Implement official inspector authentication only through a verifiable authority integration.
 
 ## License
 
-MIT — open source, free to use and extend.
-
----
-
-**D Satvik** · [github.com/gitcoder12](https://github.com/gitcoder12) · M.Tech CSE, Amity University Hyderabad
-
-
----
-
-## AI-maintained project notes (secondary — 2026-11-13)
-
-This section supplements the maintainer-authored README above. The original text has been restored verbatim from Git-history baseline `d086e5605aeed282215219abf1c96fb46f8aba6e`; this addendum does not replace or certify the original claims.
-
-- The source tree, runtime data and tests are the implementation source of truth. Do not treat roadmap items, draft PRs or AI-generated descriptions as shipped features.
-- Preserve existing maintainer-provided data. Never replace real data with synthetic or placeholder records. Any test fixture must be clearly labelled and isolated from runtime data.
-- Mark unverified sources, IDs, records, metrics and external claims as unknown/unverified rather than guessing.
-- Verify installation, execution, tests and public claims against the exact current commit before presenting this project to recruiters, researchers or professors.
-- See [MODEL_AUDIT_ROUTER.md](MODEL_AUDIT_ROUTER.md) for the independent multi-model review and merge gate.
-
-### Data-provenance warning
-The original README's claims about FSSAI records, inspection counts, and live API verification are preserved from the maintainer-authored version; they have not been independently verified in this audit. Do not present any official-looking ID, score, inspection, inspector, owner or phone field as verified without a traceable source. Draft PR #1 was closed without merging and substituted synthetic placeholder venue rows; that PR is not an approved data source or replacement dataset.
-
----
-
-## Engineering Audit & Handover — 2026-11-17
-
-**Review scope:** default branch `main`; static inspection of `backend_app.py`. Runtime tests were not executed.
-
-### Confirmed findings — updated on 2026-12-16
-
-- Public citizen reports are stored as `unverified` observations and do not change venue scores, licence status, inspection records, or the source `hotels.json` catalogue.
-- Inspector-mode submissions are rejected until a real authentication and authorization system exists.
-- Request validation bounds hotel IDs, checklist fields/types, and free-text note length.
-- CORS is disabled unless explicit origins are supplied through `CIVICSHIELD_ALLOWED_ORIGINS`.
-- Flask's automatic static-file route is disabled. Backend source, venue JSON and report JSON are not served as static assets.
-- The public report view omits free-text notes to reduce accidental disclosure.
-- The local JSON report store uses atomic replacement and an in-process lock, but it is not safe for multi-process production deployments. Use a transactional database before public scale.
-
-### Remaining limitations
-
-1. No authenticated inspector workflow or official FSSAI verification integration is implemented.
-2. Citizen reports remain unverified and must not be presented as confirmed hotel violations.
-3. The local JSON store has no cross-process transaction/locking guarantee.
-4. Rate limiting, abuse controls, appeals, evidence review, correction and expiry workflows remain to be implemented.
-5. Frontend integration and production deployment have not been independently verified.
-
-**Verification status:** backend regression tests cover the trust boundary, input validation, non-mutation of venue data, static-file exposure and public-note redaction. This is still an experimental prototype, not an official food-safety authority or production hotel-blacklist service.
-
----
-
-## Examples Used
-- Checking a restaurant's food-safety licence
-- Comparing citizen hygiene reports with inspector audits
-- Exploring food-safety patterns across Hyderabad areas
-
----
-
-## Repository navigation
-
-[Alphabetical file index](FILE_INDEX.md)
+MIT.
