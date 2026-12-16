@@ -117,3 +117,33 @@ def test_report_validation_bounds_notes_and_hotel_id(tmp_path, monkeypatch):
     assert long_notes.status_code == 400
     assert invalid_id.status_code == 400
     assert not reports_file.exists()
+
+
+def test_private_backend_and_json_files_are_not_exposed_as_static_assets(
+    tmp_path, monkeypatch
+):
+    _, reports_file, client = _configure_files(tmp_path, monkeypatch)
+    reports_file.write_text("[]", encoding="utf-8")
+
+    assert client.get("/backend_app.py").status_code == 404
+    assert client.get("/hotels.json").status_code == 404
+    assert client.get("/reports.json").status_code == 404
+
+
+def test_public_report_view_never_returns_free_text_notes(tmp_path, monkeypatch):
+    _, reports_file, client = _configure_files(tmp_path, monkeypatch)
+    created = client.post(
+        "/submit_report",
+        json={
+            "hotel_id": 1,
+            "checklist": {},
+            "notes": "Contains private identifying information",
+        },
+    )
+    report_id = created.get_json()["report_id"]
+
+    response = client.get(f"/report/{report_id}")
+
+    assert response.status_code == 200
+    assert response.get_json()["verification_status"] == "unverified"
+    assert "notes" not in response.get_json()
