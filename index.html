@@ -630,7 +630,7 @@ async function showDetail(id){
     ${fb}
     ${ownerBlock}
     <div class="action-btns">
-      <button class="btn btn-red" onclick="startReport(${h.id},'customer')">File Customer Report</button>
+      <button class="btn btn-red" onclick="startReport(${h.id})">File Customer Report</button>
       
     </div>
     <div class="info-box"><div class="box-title">Sample Dishes & Recommendations</div>${dishBlock}</div>
@@ -740,6 +740,7 @@ function resetForm(){
 updateStats();
 buildHeatmap();
 renderGrid();
+refreshReportCounts();
 document.querySelector('.qf').classList.add('active');
 
 </script>
