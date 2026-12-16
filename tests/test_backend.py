@@ -3,6 +3,28 @@ import json
 import backend_app
 
 
+def _configure_files(tmp_path, monkeypatch):
+    hotels_file = tmp_path / "hotels.json"
+    hotels_file.write_text(
+        json.dumps(
+            [
+                {
+                    "id": 1,
+                    "name": "Example Cafe",
+                    "base_score": 80,
+                    "adulteration_flag": False,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    reports_file = tmp_path / "reports.json"
+    monkeypatch.setattr(backend_app, "HOTELS_FILE", str(hotels_file))
+    monkeypatch.setattr(backend_app, "REPORTS_FILE", str(reports_file))
+    backend_app.app.config.update(TESTING=True)
+    return hotels_file, reports_file, backend_app.app.test_client()
+
+
 def test_root_serves_checked_in_index():
     backend_app.app.config.update(TESTING=True)
     client = backend_app.app.test_client()
@@ -14,13 +36,84 @@ def test_root_serves_checked_in_index():
 
 
 def test_hotels_endpoint_reads_configured_data_file(tmp_path, monkeypatch):
-    hotels_file = tmp_path / "hotels.json"
-    hotels_file.write_text(json.dumps([{"id": 1, "name": "Example Cafe", "base_score": 80}]))
-    monkeypatch.setattr(backend_app, "HOTELS_FILE", str(hotels_file))
-    backend_app.app.config.update(TESTING=True)
-    client = backend_app.app.test_client()
+    hotels_file, _, client = _configure_files(tmp_path, monkeypatch)
 
     response = client.get("/hotels")
 
     assert response.status_code == 200
-    assert response.get_json() == [{"id": 1, "name": "Example Cafe", "base_score": 80}]
+    assert response.get_json() == json.loads(hotels_file.read_text(encoding="utf-8"))
+
+
+def test_citizen_report_is_unverified_and_does_not_mutate_venue_data(tmp_path, monkeypatch):
+    hotels_file, reports_file, client = _configure_files(tmp_path, monkeypatch)
+    before = hotels_file.read_bytes()
+
+    response = client.post(
+        "/submit_report",
+        json={
+            "hotel_id": 1,
+            "mode": "customer",
+            "checklist": {"food_adulteration": True, "bad_smell": True},
+            "notes": "Observed during a visit",
+        },
+    )
+
+    assert response.status_code == 201
+    payload = response.get_json()
+    assert payload["verification_status"] == "unverified"
+    assert payload["reported_concerns"] == ["food_adulteration", "bad_smell"]
+    assert hotels_file.read_bytes() == before
+
+    saved = json.loads(reports_file.read_text(encoding="utf-8"))
+    assert len(saved) == 1
+    assert saved[0]["reporter_type"] == "citizen"
+    assert saved[0]["verification_status"] == "unverified"
+    assert "score" not in saved[0]
+
+
+def test_public_endpoint_rejects_forged_inspector_mode(tmp_path, monkeypatch):
+    _, reports_file, client = _configure_files(tmp_path, monkeypatch)
+
+    response = client.post(
+        "/submit_report",
+        json={"hotel_id": 1, "mode": "inspector", "checklist": {}},
+    )
+
+    assert response.status_code == 403
+    assert not reports_file.exists()
+
+
+def test_report_validation_rejects_unknown_fields_and_non_boolean_values(
+    tmp_path, monkeypatch
+):
+    _, reports_file, client = _configure_files(tmp_path, monkeypatch)
+
+    unknown = client.post(
+        "/submit_report",
+        json={"hotel_id": 1, "checklist": {"official_verdict": "pass"}},
+    )
+    invalid_value = client.post(
+        "/submit_report",
+        json={"hotel_id": 1, "checklist": {"pests_seen": "false"}},
+    )
+
+    assert unknown.status_code == 400
+    assert invalid_value.status_code == 400
+    assert not reports_file.exists()
+
+
+def test_report_validation_bounds_notes_and_hotel_id(tmp_path, monkeypatch):
+    _, reports_file, client = _configure_files(tmp_path, monkeypatch)
+
+    long_notes = client.post(
+        "/submit_report",
+        json={"hotel_id": 1, "notes": "x" * 1001, "checklist": {}},
+    )
+    invalid_id = client.post(
+        "/submit_report",
+        json={"hotel_id": True, "checklist": {}},
+    )
+
+    assert long_notes.status_code == 400
+    assert invalid_id.status_code == 400
+    assert not reports_file.exists()
