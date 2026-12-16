@@ -38,7 +38,7 @@ jobs:
           scripts = re.findall(r"<script[^>]*>(.*?)</script>", html, flags=re.I | re.S)
           if len(scripts) != 1:
               raise SystemExit(f"Expected one inline dashboard script, found {len(scripts)}")
-          Path("/tmp/civicshield-dashboard.js").write_text("\\n".join(scripts), encoding="utf-8")
+          Path("/tmp/civicshield-dashboard.js").write_text("\n".join(scripts), encoding="utf-8")
           PY
           node --check /tmp/civicshield-dashboard.js
       - name: Run tests
