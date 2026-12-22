@@ -181,3 +181,17 @@ The original README's claims about FSSAI records, inspection counts, and live AP
 ## Repository navigation
 
 [Alphabetical file index](FILE_INDEX.md)
+
+## Engineering magazines & research journals
+
+**Engineering and public-interest technology magazines**
+- [MIT Technology Review](https://www.technologyreview.com/) — civic technology, AI and public-sector innovation.
+- [WIRED](https://www.wired.com/) — technology, cities and the social effects of digital systems.
+- [IEEE Spectrum](https://spectrum.ieee.org/) — sensing, infrastructure and applied computing.
+
+**Peer-reviewed research**
+- [Government Information Quarterly](https://www.sciencedirect.com/journal/government-information-quarterly) — digital government and public information systems.
+- [Cities](https://www.sciencedirect.com/journal/cities) — urban systems, planning and city services.
+- [Computers, Environment and Urban Systems](https://www.sciencedirect.com/journal/computers-environment-and-urban-systems) — geospatial computing and urban analytics.
+
+**Reading rule:** treat journalism as context and peer-reviewed studies as research evidence; verify local policy, legal authority and field data independently before making civic claims.
