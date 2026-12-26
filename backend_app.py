@@ -4,12 +4,12 @@ Citizen reports are unverified observations. They never modify venue scores,
 licence status, inspection records, or the source venue dataset.
 """
 
+import hmac
 import json
 import os
-import tempfile
-import threading
 import uuid
 from datetime import UTC, datetime
+from functools import lru_cache
 
 from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
@@ -27,8 +27,9 @@ if _allowed_origins:
     CORS(app, resources={r"/*": {"origins": _allowed_origins}})
 
 HOTELS_FILE = os.path.join(BASE_DIR, "hotels.json")
-REPORTS_FILE = os.path.join(BASE_DIR, "reports.json")
-_REPORTS_LOCK = threading.RLock()
+REPORTS_DB_FILE = os.path.join(BASE_DIR, "reports.sqlite3")
+LEGACY_REPORTS_FILE = os.path.join(BASE_DIR, "reports.json")
+REVIEW_TOKEN_ENV = "CIVICSHIELD_REVIEW_TOKEN"
 
 ALLOWED_CHECKLIST_FIELDS = frozenset(
     {
@@ -61,44 +62,16 @@ def load_hotels():
         return json.load(file)
 
 
-def load_reports():
-    """Load submitted observations, returning an empty list before first use."""
-    if not os.path.exists(REPORTS_FILE):
-        return []
-    with open(REPORTS_FILE, encoding="utf-8") as file:
-        data = json.load(file)
-    if not isinstance(data, list):
-        raise ValueError("reports.json must contain a JSON list")
-    return data
+@lru_cache(maxsize=8)
+def _report_store_for_paths(database_path, legacy_path):
+    from report_store import ReportStore
+
+    return ReportStore(database_path, legacy_json_path=legacy_path)
 
 
-def save_reports(data):
-    """Atomically replace the local report file.
-
-    The lock protects threads in this process. Multi-process deployments must
-    replace this JSON demo store with a transactional database.
-    """
-    directory = os.path.dirname(REPORTS_FILE) or "."
-    temporary_path = None
-    with _REPORTS_LOCK:
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                dir=directory,
-                prefix=".reports-",
-                suffix=".tmp",
-                delete=False,
-            ) as file:
-                temporary_path = file.name
-                json.dump(data, file, indent=2)
-                file.write("\n")
-                file.flush()
-                os.fsync(file.fileno())
-            os.replace(temporary_path, REPORTS_FILE)
-        finally:
-            if temporary_path and os.path.exists(temporary_path):
-                os.unlink(temporary_path)
+def get_report_store():
+    """Return a cached SQLite-backed report store for the configured paths."""
+    return _report_store_for_paths(REPORTS_DB_FILE, LEGACY_REPORTS_FILE)
 
 
 @app.route("/")
@@ -200,16 +173,14 @@ def submit_report():
         "hotel_name": hotel.get("name"),
         "reporter_type": "citizen",
         "verification_status": "unverified",
+        "review_status": "pending",
         "checklist": checklist,
         "notes": notes.strip(),
         "reported_concerns": reported_concerns,
         "created_at_utc": datetime.now(UTC).isoformat(),
     }
 
-    with _REPORTS_LOCK:
-        reports = load_reports()
-        reports.append(report)
-        save_reports(reports)
+    get_report_store().create_report(report)
 
     return jsonify(
         {
@@ -224,32 +195,19 @@ def submit_report():
 @app.route("/reports/summary", methods=["GET"])
 def get_reports_summary():
     """Return aggregate counts only; no reporter notes or personal data."""
-    counts = {}
-    for report in load_reports():
-        if not isinstance(report, dict):
-            continue
-        hotel_id = report.get("hotel_id")
-        if isinstance(hotel_id, bool) or not isinstance(hotel_id, int):
-            continue
-        key = str(hotel_id)
-        counts[key] = counts.get(key, 0) + 1
-    return jsonify({"counts": counts})
+    return jsonify({"counts": get_report_store().summary_counts()})
 
 
 @app.route("/reports", methods=["GET"])
 def list_reports():
-    """Return public report fields only; free-text notes stay private."""
+    """Return public, redacted reports; reviewer notes remain private."""
     hotel_id_value = request.args.get("hotel_id")
-    reports = load_reports()
+    hotel_id = None
     if hotel_id_value is not None:
         try:
             hotel_id = int(hotel_id_value)
         except ValueError:
             return jsonify({"error": "hotel_id must be an integer"}), 400
-        reports = [
-            report for report in reports
-            if isinstance(report, dict) and report.get("hotel_id") == hotel_id
-        ]
 
     try:
         limit = int(request.args.get("limit", "50"))
@@ -258,27 +216,12 @@ def list_reports():
     if not 1 <= limit <= 100:
         return jsonify({"error": "limit must be between 1 and 100"}), 400
 
-    public_fields = (
-        "report_id",
-        "hotel_id",
-        "hotel_name",
-        "reporter_type",
-        "verification_status",
-        "checklist",
-        "reported_concerns",
-        "created_at_utc",
-    )
-    public_reports = [
-        {key: report[key] for key in public_fields if key in report}
-        for report in reports[-limit:]
-        if isinstance(report, dict)
-    ]
-    return jsonify({"reports": public_reports})
+    return jsonify({"reports": get_report_store().list_reports(hotel_id=hotel_id, limit=limit)})
+
 
 @app.route("/report/<report_id>", methods=["GET"])
 def get_report(report_id):
-    reports = load_reports()
-    report = next((item for item in reports if item.get("report_id") == report_id), None)
+    report = get_report_store().get_report(report_id)
     if report is None:
         return jsonify({"error": "Report not found"}), 404
     public_fields = (
@@ -287,11 +230,60 @@ def get_report(report_id):
         "hotel_name",
         "reporter_type",
         "verification_status",
+        "review_status",
         "checklist",
         "reported_concerns",
         "created_at_utc",
     )
     return jsonify({key: report[key] for key in public_fields if key in report})
+
+
+@app.route("/review_report/<report_id>", methods=["POST"])
+def review_report(report_id):
+    """Record a human review using a configured bearer token.
+
+    Review outcomes never change verification_status: citizen reports remain
+    unverified unless a separate, traceable official-authority process exists.
+    """
+    configured_token = os.environ.get(REVIEW_TOKEN_ENV, "")
+    if not configured_token:
+        return jsonify({"error": "Human review is not configured"}), 503
+
+    supplied_token = request.headers.get("Authorization", "")
+    expected_header = f"Bearer {configured_token}"
+    if not hmac.compare_digest(supplied_token, expected_header):
+        return jsonify({"error": "Reviewer authentication required"}), 401
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "A JSON object is required"}), 400
+    if set(data) - {"decision", "review_note"}:
+        return jsonify({"error": "Unsupported review fields"}), 400
+
+    decision = data.get("decision")
+    if decision not in {"resolved", "referred", "dismissed"}:
+        return jsonify({"error": "decision must be resolved, referred, or dismissed"}), 400
+    review_note = data.get("review_note", "")
+    if not isinstance(review_note, str) or len(review_note) > 1000:
+        return jsonify({"error": "review_note must be text of at most 1000 characters"}), 400
+
+    result = get_report_store().review_report(
+        report_id,
+        decision=decision,
+        review_note=review_note.strip(),
+        actor="configured_reviewer",
+    )
+    if result == "not_found":
+        return jsonify({"error": "Report not found"}), 404
+    if result == "already_reviewed":
+        return jsonify({"error": "Report has already been reviewed"}), 409
+
+    return jsonify({
+        "success": True,
+        "report_id": report_id,
+        "verification_status": "unverified",
+        "review_status": decision,
+    }), 200
 
 
 if __name__ == "__main__":
