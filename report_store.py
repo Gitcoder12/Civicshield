@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -19,14 +20,30 @@ class ReportStore:
         self.initialize()
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.database_path, timeout=10.0)
+        connection = sqlite3.connect(self.database_path, timeout=10.0, isolation_level=None)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA busy_timeout = 10000")
         return connection
 
-    def initialize(self) -> None:
+    @contextmanager
+    def _connection(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
         with closing(self._connect()) as connection:
+            if write:
+                connection.execute("BEGIN IMMEDIATE")
+            try:
+                yield connection
+            except BaseException:
+                if write and connection.in_transaction:
+                    connection.execute("ROLLBACK")
+                raise
+            else:
+                if write and connection.in_transaction:
+                    connection.execute("COMMIT")
+
+    def initialize(self) -> None:
+        self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connection() as connection:
             connection.execute("PRAGMA journal_mode = WAL")
             connection.executescript(
                 """
@@ -68,16 +85,25 @@ class ReportStore:
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             raise ValueError("legacy reports JSON could not be read safely") from exc
         if not isinstance(legacy_records, list):
-            raise ValueError("legacy reports JSON must contain a list")
-        with self._connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
+            raise TypeError("legacy reports JSON must contain a list")
+        with self._connection(write=True) as connection:
             for report in legacy_records:
                 if not isinstance(report, dict):
                     continue
                 report_id = report.get("report_id")
                 hotel_id = report.get("hotel_id")
-                if not isinstance(report_id, str) or isinstance(hotel_id, bool) or not isinstance(hotel_id, int):
+                if (
+                    not isinstance(report_id, str)
+                    or not report_id.strip()
+                    or isinstance(hotel_id, bool)
+                    or not isinstance(hotel_id, int)
+                ):
                     continue
+                raw_checklist = report.get("checklist")
+                checklist = raw_checklist if isinstance(raw_checklist, dict) else {}
+                raw_concerns = report.get("reported_concerns")
+                reported_concerns = raw_concerns if isinstance(raw_concerns, list) else []
+                created_at = report.get("created_at_utc") or report.get("timestamp") or ""
                 connection.execute(
                     """
                     INSERT OR IGNORE INTO reports (
@@ -87,16 +113,15 @@ class ReportStore:
                     ) VALUES (?, ?, ?, 'citizen', 'unverified', 'pending', ?, ?, ?, ?)
                     """,
                     (
-                        report_id,
+                        report_id.strip(),
                         hotel_id,
                         str(report.get("hotel_name") or "Unknown venue"),
-                        json.dumps(report.get("checklist") or {}, ensure_ascii=False),
+                        json.dumps(checklist, ensure_ascii=False),
                         str(report.get("notes") or "")[:1000],
-                        json.dumps(report.get("reported_concerns") or [], ensure_ascii=False),
-                        str(report.get("created_at_utc") or ""),
+                        json.dumps(reported_concerns, ensure_ascii=False),
+                        str(created_at),
                     ),
                 )
-            connection.commit()
 
     @staticmethod
     def _public_record(row: sqlite3.Row) -> dict[str, Any]:
@@ -113,8 +138,7 @@ class ReportStore:
         }
 
     def create_report(self, report: dict[str, Any]) -> None:
-        with self._connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with self._connection(write=True) as connection:
             connection.execute(
                 """
                 INSERT INTO reports (
@@ -133,7 +157,6 @@ class ReportStore:
                     report["created_at_utc"],
                 ),
             )
-            connection.commit()
 
     def list_reports(self, *, hotel_id: int | None, limit: int) -> list[dict[str, Any]]:
         query = "SELECT * FROM reports"
@@ -143,19 +166,50 @@ class ReportStore:
             parameters.append(hotel_id)
         query += " ORDER BY created_at_utc DESC, report_id DESC LIMIT ?"
         parameters.append(limit)
-        with self._connect() as connection:
+        with self._connection() as connection:
             rows = connection.execute(query, parameters).fetchall()
         return [self._public_record(row) for row in reversed(rows)]
 
     def get_report(self, report_id: str) -> dict[str, Any] | None:
-        with self._connect() as connection:
+        with self._connection() as connection:
             row = connection.execute(
                 "SELECT * FROM reports WHERE report_id = ?", (report_id,)
             ).fetchone()
         return self._public_record(row) if row else None
 
+    def get_report_for_review(self, report_id: str) -> dict[str, Any] | None:
+        """Return full report including private reporter notes and review audit history."""
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT * FROM reports WHERE report_id = ?", (report_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            event_rows = connection.execute(
+                """
+                SELECT event_id, decision, review_note, actor, created_at_utc
+                FROM review_events
+                WHERE report_id = ?
+                ORDER BY event_id ASC
+                """,
+                (report_id,),
+            ).fetchall()
+        record = self._public_record(row)
+        record["notes"] = row["notes"]
+        record["review_events"] = [
+            {
+                "event_id": event["event_id"],
+                "decision": event["decision"],
+                "review_note": event["review_note"],
+                "actor": event["actor"],
+                "created_at_utc": event["created_at_utc"],
+            }
+            for event in event_rows
+        ]
+        return record
+
     def summary_counts(self) -> dict[str, int]:
-        with self._connect() as connection:
+        with self._connection() as connection:
             rows = connection.execute(
                 "SELECT hotel_id, COUNT(*) AS total FROM reports GROUP BY hotel_id"
             ).fetchall()
@@ -164,16 +218,15 @@ class ReportStore:
     def review_report(
         self, report_id: str, *, decision: str, review_note: str, actor: str
     ) -> str:
-        with self._connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with self._connection(write=True) as connection:
             row = connection.execute(
                 "SELECT review_status FROM reports WHERE report_id = ?", (report_id,)
             ).fetchone()
             if row is None:
-                connection.rollback()
+                connection.execute("ROLLBACK")
                 return "not_found"
             if row["review_status"] != "pending":
-                connection.rollback()
+                connection.execute("ROLLBACK")
                 return "already_reviewed"
             connection.execute(
                 "UPDATE reports SET review_status = ? WHERE report_id = ? AND review_status = 'pending'",
@@ -186,5 +239,4 @@ class ReportStore:
                 """,
                 (report_id, decision, review_note, actor),
             )
-            connection.commit()
         return "reviewed"
