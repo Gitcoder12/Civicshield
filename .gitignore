@@ -7,3 +7,10 @@ __pycache__/
 node_modules/
 /reports.json
 /.reports-*.tmp
+/reports.sqlite3
+/reports.sqlite3-wal
+/reports.sqlite3-shm
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

@@ -1,7 +1,13 @@
 import json
+import re
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
 
 import backend_app
+from report_store import ReportStore
 
 
 def _configure_files(tmp_path, monkeypatch):
@@ -49,10 +55,9 @@ def test_root_serves_checked_in_index():
     backend_app.app.config.update(TESTING=True)
     client = backend_app.app.test_client()
 
-    response = client.get("/")
-
-    assert response.status_code == 200
-    assert b"CivicShield" in response.data
+    with client.get("/") as response:
+        assert response.status_code == 200
+        assert b"CivicShield" in response.data
 
 
 def test_hotels_endpoint_reads_configured_data_file(tmp_path, monkeypatch):
@@ -142,14 +147,14 @@ def test_report_validation_bounds_notes_and_hotel_id(tmp_path, monkeypatch):
 def test_private_backend_and_json_files_are_not_exposed_as_static_assets(
     tmp_path, monkeypatch
 ):
-    _, reports_file, client = _configure_files(tmp_path, monkeypatch)
+    _, _, client = _configure_files(tmp_path, monkeypatch)
     assert client.get("/backend_app.py").status_code == 404
     assert client.get("/hotels.json").status_code == 404
     assert client.get("/reports.sqlite3").status_code == 404
 
 
 def test_public_report_view_never_returns_free_text_notes(tmp_path, monkeypatch):
-    _, reports_file, client = _configure_files(tmp_path, monkeypatch)
+    _, _, client = _configure_files(tmp_path, monkeypatch)
     created = client.post(
         "/submit_report",
         json={
@@ -287,8 +292,6 @@ def test_review_endpoint_is_disabled_without_server_secret(tmp_path, monkeypatch
 
 
 def test_sqlite_store_serializes_concurrent_report_writes(tmp_path, monkeypatch):
-    from concurrent.futures import ThreadPoolExecutor
-
     _, database_path, _ = _configure_files(tmp_path, monkeypatch)
     store = backend_app.get_report_store()
 
@@ -306,3 +309,331 @@ def test_sqlite_store_serializes_concurrent_report_writes(tmp_path, monkeypatch)
     assert len(store.list_reports(hotel_id=1, limit=100)) == 20
     with sqlite3.connect(database_path) as connection:
         assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+def test_checked_in_hotels_json_matches_index_html_fallback_catalogue(tmp_path, monkeypatch):
+    repo_root = Path(backend_app.BASE_DIR)
+    hotels = json.loads((repo_root / "hotels.json").read_text(encoding="utf-8"))
+    html = (repo_root / "index.html").read_text(encoding="utf-8")
+    match = re.search(r"const FALLBACK_HOTELS = (\[.*?\]);", html)
+    assert match is not None
+    fallback = json.loads(match.group(1))
+
+    assert len(hotels) == len(fallback) == 114
+    for canonical, ui_entry in zip(hotels, fallback, strict=True):
+        assert canonical["id"] == ui_entry["id"]
+        assert canonical["name"] == ui_entry["name"]
+        assert canonical["area"] == ui_entry["area"]
+        assert canonical["base_score"] == ui_entry["score"]
+        assert canonical["license_status"] == ui_entry["fs"]
+
+    # End-to-end submission against the real checked-in hotels.json for venue ID > 20
+    monkeypatch.setattr(backend_app, "HOTELS_FILE", str(repo_root / "hotels.json"))
+    monkeypatch.setattr(backend_app, "REPORTS_DB_FILE", str(tmp_path / "real-catalogue.sqlite3"))
+    monkeypatch.setattr(backend_app, "LEGACY_REPORTS_FILE", str(tmp_path / "no-legacy.json"))
+    backend_app.app.config.update(TESTING=True)
+    client = backend_app.app.test_client()
+
+    created = client.post(
+        "/submit_report",
+        json={"hotel_id": 114, "mode": "customer", "checklist": {"bad_smell": True}},
+    )
+    assert created.status_code == 201
+    report_id = created.get_json()["report_id"]
+    fetched = client.get(f"/report/{report_id}").get_json()
+    assert fetched["hotel_id"] == 114
+    assert fetched["hotel_name"] == "Noodle Station Begumpet"
+
+
+def test_hotel_detail_prefers_same_area_better_nearby_and_returns_json_404(tmp_path, monkeypatch):
+    hotels_file = tmp_path / "hotels.json"
+    hotels_file.write_text(
+        json.dumps(
+            [
+                {"id": 1, "name": "Low Local", "area": "Banjara Hills", "base_score": 40},
+                {"id": 2, "name": "Good Local", "area": "Banjara Hills", "base_score": 82},
+                {"id": 3, "name": "Higher Distant", "area": "Uppal", "base_score": 95},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(backend_app, "HOTELS_FILE", str(hotels_file))
+    backend_app.app.config.update(TESTING=True)
+    client = backend_app.app.test_client()
+
+    detail = client.get("/hotel/1")
+    assert detail.status_code == 200
+    nearby_ids = [item["id"] for item in detail.get_json()["better_nearby"]]
+    assert nearby_ids == [2, 3]
+
+    missing = client.get("/hotel/999")
+    assert missing.status_code == 404
+    assert missing.is_json
+    assert missing.get_json()["error"] == "Hotel not found"
+
+
+def test_submit_report_rejects_inspector_checklist_fields_and_unknown_top_level_fields(
+    tmp_path, monkeypatch
+):
+    _, reports_file, client = _configure_files(tmp_path, monkeypatch)
+
+    inspector_field = client.post(
+        "/submit_report",
+        json={"hotel_id": 1, "checklist": {"kitchen_sanitation": False}},
+    )
+    extra_top_level = client.post(
+        "/submit_report",
+        json={"hotel_id": 1, "checklist": {}, "verification_status": "verified"},
+    )
+
+    assert inspector_field.status_code == 400
+    assert inspector_field.get_json()["fields"] == ["kitchen_sanitation"]
+    assert extra_top_level.status_code == 400
+    assert extra_top_level.get_json()["fields"] == ["verification_status"]
+    assert not reports_file.exists()
+
+
+def test_http_errors_return_json_including_payload_too_large_and_method_not_allowed(
+    tmp_path, monkeypatch
+):
+    _, _, client = _configure_files(tmp_path, monkeypatch)
+
+    not_found = client.get("/does-not-exist")
+    wrong_method = client.get("/submit_report")
+    too_large = client.post(
+        "/submit_report",
+        data=json.dumps({"hotel_id": 1, "checklist": {}, "notes": "a" * 20000}),
+        content_type="application/json",
+    )
+
+    assert not_found.status_code == 404 and not_found.is_json
+    assert wrong_method.status_code == 405 and wrong_method.is_json
+    assert too_large.status_code == 413 and too_large.is_json
+
+
+def test_security_and_no_store_headers_are_applied(tmp_path, monkeypatch):
+    _, _, client = _configure_files(tmp_path, monkeypatch)
+
+    with client.get("/") as home:
+        assert home.headers["X-Content-Type-Options"] == "nosniff"
+        assert home.headers["X-Frame-Options"] == "DENY"
+        assert home.headers["Referrer-Policy"] == "no-referrer"
+
+    reports = client.get("/reports")
+    assert reports.headers["Cache-Control"] == "no-store"
+
+
+def test_review_endpoint_rejects_whitespace_only_token_as_unconfigured(tmp_path, monkeypatch):
+    _, _, client = _configure_files(tmp_path, monkeypatch)
+    monkeypatch.setenv("CIVICSHIELD_REVIEW_TOKEN", "   ")
+
+    post_resp = client.post(
+        "/review_report/CS-00000001",
+        headers={"Authorization": "Bearer    "},
+        json={"decision": "resolved"},
+    )
+    get_resp = client.get(
+        "/review_report/CS-00000001",
+        headers={"Authorization": "Bearer    "},
+    )
+    assert post_resp.status_code == 503
+    assert get_resp.status_code == 503
+
+
+def test_authenticated_reviewer_can_inspect_private_notes_and_review_history(
+    tmp_path, monkeypatch
+):
+    _, _, client = _configure_files(tmp_path, monkeypatch)
+    monkeypatch.setenv("CIVICSHIELD_REVIEW_TOKEN", "review-secret-123")
+
+    created = client.post(
+        "/submit_report",
+        json={
+            "hotel_id": 1,
+            "checklist": {"pests_seen": True},
+            "notes": "Private kitchen sighting near billing desk",
+        },
+    )
+    report_id = created.get_json()["report_id"]
+
+    assert client.get(f"/review_report/{report_id}").status_code == 401
+    assert (
+        client.get(
+            f"/review_report/{report_id}",
+            headers={"Authorization": "Bearer wrong-token"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.get(
+            "/review_report/CS-MISSING",
+            headers={"Authorization": "Bearer review-secret-123"},
+        ).status_code
+        == 404
+    )
+
+    before_review = client.get(
+        f"/review_report/{report_id}",
+        headers={"Authorization": "Bearer review-secret-123"},
+    )
+    assert before_review.status_code == 200
+    assert before_review.headers["Cache-Control"] == "no-store"
+    before_payload = before_review.get_json()
+    assert before_payload["notes"] == "Private kitchen sighting near billing desk"
+    assert before_payload["review_status"] == "pending"
+    assert before_payload["review_events"] == []
+
+    decision_resp = client.post(
+        f"/review_report/{report_id}",
+        headers={"Authorization": "Bearer review-secret-123"},
+        json={"decision": "resolved", "review_note": "Logged in triage queue"},
+    )
+    assert decision_resp.status_code == 200
+
+    after_review = client.get(
+        f"/review_report/{report_id}",
+        headers={"Authorization": "Bearer review-secret-123"},
+    ).get_json()
+    assert after_review["review_status"] == "resolved"
+    assert after_review["verification_status"] == "unverified"
+    assert len(after_review["review_events"]) == 1
+    assert after_review["review_events"][0]["decision"] == "resolved"
+    assert after_review["review_events"][0]["review_note"] == "Logged in triage queue"
+
+    public_view = client.get(f"/report/{report_id}").get_json()
+    assert public_view["review_status"] == "resolved"
+    assert public_view["verification_status"] == "unverified"
+    assert "notes" not in public_view
+    assert "review_events" not in public_view
+    assert "review_note" not in public_view
+
+
+def test_concurrent_reviews_allow_only_one_decision(tmp_path, monkeypatch):
+    _, database_path, client = _configure_files(tmp_path, monkeypatch)
+    created = client.post("/submit_report", json={"hotel_id": 1, "checklist": {}})
+    report_id = created.get_json()["report_id"]
+    store = backend_app.get_report_store()
+
+    def attempt(index):
+        return store.review_report(
+            report_id,
+            decision="referred",
+            review_note=f"Attempt {index}",
+            actor="configured_reviewer",
+        )
+
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        outcomes = list(executor.map(attempt, range(6)))
+
+    assert outcomes.count("reviewed") == 1
+    assert outcomes.count("already_reviewed") == 5
+    with sqlite3.connect(database_path) as connection:
+        count = connection.execute(
+            "SELECT COUNT(*) FROM review_events WHERE report_id = ?", (report_id,)
+        ).fetchone()[0]
+    assert count == 1
+
+
+def test_legacy_json_migration_is_idempotent_sanitizes_fields_and_validates_format(tmp_path):
+    legacy_path = tmp_path / "reports.json"
+    legacy_path.write_text(
+        json.dumps(
+            [
+                {
+                    "report_id": "CS-LEGACY01",
+                    "hotel_id": 1,
+                    "hotel_name": "Legacy Venue",
+                    "checklist": "bad-checklist-type",
+                    "reported_concerns": "bad-concerns-type",
+                    "notes": "Migrated private note",
+                    "timestamp": "2025-12-01 10:00:00",
+                },
+                {"report_id": "   ", "hotel_id": 2},
+                {"report_id": "CS-BADID", "hotel_id": True},
+                "not-a-dict",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    db_path = tmp_path / "migrated.sqlite3"
+    store = ReportStore(db_path, legacy_json_path=legacy_path)
+    store.initialize()  # Idempotent re-migration
+
+    public = store.get_report("CS-LEGACY01")
+    assert public is not None
+    assert public["checklist"] == {}
+    assert public["reported_concerns"] == []
+    assert public["created_at_utc"] == "2025-12-01 10:00:00"
+    assert public["verification_status"] == "unverified"
+    assert public["review_status"] == "pending"
+    assert "notes" not in public
+
+    private = store.get_report_for_review("CS-LEGACY01")
+    assert private is not None
+    assert private["notes"] == "Migrated private note"
+    assert store.summary_counts() == {"1": 1}
+
+    bad_json = tmp_path / "corrupt.json"
+    bad_json.write_text("{not valid json", encoding="utf-8")
+    with pytest.raises(ValueError, match="could not be read safely"):
+        ReportStore(tmp_path / "corrupt.sqlite3", legacy_json_path=bad_json)
+
+    non_list_json = tmp_path / "object.json"
+    non_list_json.write_text("{}", encoding="utf-8")
+    with pytest.raises(TypeError, match="must contain a list"):
+        ReportStore(tmp_path / "object.sqlite3", legacy_json_path=non_list_json)
+
+
+def test_report_store_reinitializes_if_database_file_removed(tmp_path, monkeypatch):
+    _, database_path, client = _configure_files(tmp_path, monkeypatch)
+    first = client.post("/submit_report", json={"hotel_id": 1, "checklist": {}})
+    assert first.status_code == 201
+
+    database_path.unlink()
+    for suffix in ("-wal", "-shm"):
+        sidecar = Path(f"{database_path}{suffix}")
+        if sidecar.exists():
+            sidecar.unlink()
+
+    second = client.post("/submit_report", json={"hotel_id": 1, "checklist": {"no_bill": True}})
+    assert second.status_code == 201
+    assert client.get("/reports/summary").get_json()["counts"] == {"1": 1}
+
+
+def test_public_report_list_rejects_non_positive_hotel_id(tmp_path, monkeypatch):
+    _, _, client = _configure_files(tmp_path, monkeypatch)
+
+    assert client.get("/reports?hotel_id=0").status_code == 400
+    assert client.get("/reports?hotel_id=-5").status_code == 400
+
+
+def test_index_html_has_single_script_and_escapes_dynamic_fields():
+    html = (Path(backend_app.BASE_DIR) / "index.html").read_text(encoding="utf-8")
+    scripts = re.findall(r"<script[^>]*>(.*?)</script>", html, flags=re.IGNORECASE | re.DOTALL)
+    assert len(scripts) == 1
+    script = scripts[0]
+
+    # Ensure no raw unescaped template interpolations remain for venue/inspector/dish/area fields
+    forbidden_raw_interpolations = (
+        "${h.name}",
+        "${h.cuisine}",
+        "${h.type}",
+        "${h.area}",
+        "${h.insp}",
+        "${h.fssai}",
+        "${h.owner}",
+        "${h.phone}",
+        "${h.chain}",
+        "${d.n}",
+        "${li.name}",
+        "${li.id}",
+        "${li.des}",
+        "${li.date}",
+        "${b.name}",
+        "${b.area}",
+        "${x.name}",
+        "${x.cuisine}",
+        "${area}",
+    )
+    for token in forbidden_raw_interpolations:
+        assert token not in script, f"Found unescaped HTML interpolation: {token}"
