@@ -5,3 +5,6 @@
 __pycache__/
 *.pyc
 node_modules/
+
+blacklist.json
+reports.json

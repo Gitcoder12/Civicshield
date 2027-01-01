@@ -23,6 +23,6 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pytest
       - name: Compile backend and tests
-        run: python -m compileall -q backend_app.py tests
+        run: python -m compileall -q backend_app.py india_data.py tests
       - name: Run tests
         run: python -m pytest -q
